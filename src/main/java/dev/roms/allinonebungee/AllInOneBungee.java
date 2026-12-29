@@ -45,6 +45,8 @@ public final class AllInOneBungee extends Plugin implements Listener {
     private Configuration premiumAccounts;
     private File nickFile;
     private Configuration nickData;
+    private File stateFile;
+    private Configuration stateData;
 
     @Override public void onEnable() {
         if (!getDataFolder().exists() && !getDataFolder().mkdirs()) { getLogger().severe("Could not create plugin data folder."); return; }
@@ -80,6 +82,13 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 ConfigurationProvider.getProvider(YamlConfiguration.class).save(emptyNicks, nickFile);
             }
             nickData = ConfigurationProvider.getProvider(YamlConfiguration.class).load(nickFile);
+            stateFile = new File(getDataFolder(), "player-state.yml");
+            if (!stateFile.exists()) {
+                Configuration emptyState = new Configuration();
+                emptyState.set("players", new java.util.LinkedHashMap<String, Object>());
+                ConfigurationProvider.getProvider(YamlConfiguration.class).save(emptyState, stateFile);
+            }
+            stateData = ConfigurationProvider.getProvider(YamlConfiguration.class).load(stateFile);
             getProxy().registerChannel(channel);
             getProxy().registerChannel(AUTH_CHANNEL);
             getProxy().getPluginManager().registerListener(this, this);
@@ -90,6 +99,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
     @Override public void onDisable() {
         if (dataStore != null) try { dataStore.save(); } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save player data.", ex); }
         if (nickData != null && nickFile != null) try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(nickData, nickFile); } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save nick data.", ex); }
+        if (stateData != null && stateFile != null) try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(stateData, stateFile); } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save player state.", ex); }
         if (channel != null) getProxy().unregisterChannel(channel);
         getProxy().unregisterChannel(AUTH_CHANNEL);
     }
@@ -103,9 +113,24 @@ public final class AllInOneBungee extends Plugin implements Listener {
         event.setCancelled(true);
         if (!(event.getSender() instanceof Server source) || !(event.getReceiver() instanceof ProxiedPlayer carrier)) return;
         String sourceName = source.getInfo().getName().toLowerCase(Locale.ROOT);
-        if (!allowedServers.contains(sourceName) || event.getData() == null || event.getData().length > 4096) return;
+        if (!allowedServers.contains(sourceName) || event.getData() == null || event.getData().length > 32767) return;
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(event.getData()))) {
             String operation = in.readUTF();
+            if ("STATE_SET".equals(operation)) {
+                UUID uuid = UUID.fromString(in.readUTF());
+                String payload = in.readUTF();
+                if (!uuid.equals(carrier.getUniqueId()) || payload.isBlank() || payload.length() > 30000 || in.available() != 0) return;
+                stateData.set("players." + uuid, payload);
+                savePlayerState();
+                return;
+            }
+            if ("STATE_REQUEST".equals(operation)) {
+                UUID uuid = UUID.fromString(in.readUTF());
+                if (!uuid.equals(carrier.getUniqueId()) || in.available() != 0) return;
+                String payload = stateData.getString("players." + uuid);
+                if (payload != null && !payload.isBlank()) sendPlayerState(source, uuid, payload);
+                return;
+            }
             if ("REQUEST_ALL".equals(operation)) {
                 if (in.available() == 0) getLogger().info("Accepted full-sync request from " + sourceName);
                 return;
@@ -313,6 +338,20 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 && event.getServer().getInfo().getName().equalsIgnoreCase(lobbyServer)) {
             sendAuthState(event.getServer(), uuid, "AUTHENTICATED");
         }
+    }
+
+    private void savePlayerState() {
+        try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(stateData, stateFile); }
+        catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not persist cross-server player state.", ex); }
+    }
+
+    private void sendPlayerState(Server targetServer, UUID uuid, String payload) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeUTF("STATE_DATA"); out.writeUTF(uuid.toString()); out.writeUTF(payload); out.flush();
+            targetServer.sendData(channel, bytes.toByteArray());
+        } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not send cross-server player state.", ex); }
     }
 
     private void saveNickData() {
