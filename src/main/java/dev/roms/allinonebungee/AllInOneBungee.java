@@ -434,7 +434,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             DataOutputStream out = new DataOutputStream(bytes);
             out.writeUTF("SYNC_FIELD"); out.writeUTF(type); out.writeUTF(uuid.toString()); out.writeUTF(value); out.flush();
-            target.sendData(channel, bytes.toByteArray());
+            target.sendData(channel, bytes.toByteArray(), false);
         } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not send selected player data.", ex); }
     }
 
@@ -452,7 +452,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             DataOutputStream out = new DataOutputStream(bytes);
             out.writeUTF("SYNC_IMPORT"); out.writeUTF(type); out.writeUTF(payload); out.flush();
-            target.sendData(channel, bytes.toByteArray());
+            target.sendData(channel, bytes.toByteArray(), false);
         } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not send shared data import.", ex); }
     }
 
@@ -460,7 +460,13 @@ public final class AllInOneBungee extends Plugin implements Listener {
         if (sharedData == null) return;
         for (String type : Set.of("ranksettings", "codes", "clan", "settings")) {
             String payload = sharedData.getString("data." + type);
-            if (payload != null && !payload.isBlank()) sendSharedImport(target, type, payload);
+            if (payload == null || payload.isBlank()) continue;
+            try {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                DataOutputStream out = new DataOutputStream(bytes);
+                out.writeUTF("SYNC_IMPORT"); out.writeUTF(type); out.writeUTF(payload); out.flush();
+                target.sendData(channel, bytes.toByteArray());
+            } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not send stored shared data.", ex); }
         }
     }
 
