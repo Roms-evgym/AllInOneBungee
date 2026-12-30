@@ -267,14 +267,6 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 saveNickData();
                 return;
             }
-            if ("PLAYTIME_ADD".equals(operation)) {
-                UUID uuid = UUID.fromString(in.readUTF()); long seconds = in.readLong();
-                if (!uuid.equals(carrier.getUniqueId()) || seconds < 1 || seconds > 3600 || in.available() != 0) return;
-                dataStore.addPlaytime(uuid, seconds);
-                PlayerRecord record = dataStore.get(uuid);
-                sendSync(source, uuid, record);
-                return;
-            }
             if ("BOUNTY_ADD".equals(operation)) {
                 UUID targetId = UUID.fromString(in.readUTF()); double amount = in.readDouble();
                 if (!Double.isFinite(amount) || amount <= 0 || amount > 1_000_000_000D || in.available() != 0) return;
@@ -443,8 +435,6 @@ public final class AllInOneBungee extends Plugin implements Listener {
         PlayerRecord record = dataStore.get(uuid);
         if (record != null) sendSync(event.getServer(), uuid, record);
         sendStoredSharedData(event.getServer());
-        sendNickState(event.getServer(), uuid);
-        sendPrankState(event.getServer(), uuid);
         if (authenticatedSessions.contains(uuid)
                 && event.getServer().getInfo().getName().equalsIgnoreCase(lobbyServer)) {
             sendAuthState(event.getServer(), uuid, "AUTHENTICATED");
@@ -573,7 +563,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream(); DataOutputStream out = new DataOutputStream(bytes);
             out.writeUTF("SYNC"); out.writeUTF(uuid.toString()); out.writeUTF(record.rank());
             out.writeUTF(BigDecimal.valueOf(record.balance()).setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
-            out.writeLong(record.playtimeSeconds()); out.writeDouble(record.bounty()); out.flush();
+            out.writeDouble(record.bounty()); out.flush();
             targetServer.sendData(channel, bytes.toByteArray());
         } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not send synchronized player data.", ex); }
     }
