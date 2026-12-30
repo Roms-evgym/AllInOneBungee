@@ -140,7 +140,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
                     return;
                 }
                 if (Set.of("rank", "money", "bounty").contains(type)) {
-                    for (ProxiedPlayer sourcePlayer : source.getPlayers()) {
+                    for (ProxiedPlayer sourcePlayer : source.getInfo().getPlayers()) {
                         PlayerRecord record = dataStore.get(sourcePlayer.getUniqueId());
                         if (record == null) continue;
                         String value = switch (type) {
