@@ -668,6 +668,18 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 sender.sendMessage(new TextComponent("§cDafür hast du keine Event-Admin-Rechte."));
                 return;
             }
+            if ("role".equals(action)) {
+                if (!babyRoomActive() || !isBabyMember(id)) {
+                    player.sendMessage(new TextComponent("§cDu bist in keiner BABY-Runde."));
+                    return;
+                }
+                if (babyData.getBoolean("room.running", false)) {
+                    player.sendMessage(new TextComponent("§eDie Runde läuft bereits. Du kannst deine Rolle nicht mehr ändern."));
+                    return;
+                }
+                sendBabyRoleMenu(player);
+                return;
+            }
             if ("start".equals(action)) {
                 if (eventData.getBoolean("running", false)) {
                     sender.sendMessage(new TextComponent("§eDas Event läuft bereits."));
@@ -772,6 +784,22 @@ public final class AllInOneBungee extends Plugin implements Listener {
         } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not send BABY room membership.", ex); }
     }
 
+
+    private void sendBabyRoleMenu(ProxiedPlayer player) {
+        if (player.getServer() == null || !player.getServer().getInfo().getName().equalsIgnoreCase(babyServer)) {
+            connectBaby(player);
+            return;
+        }
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeUTF("BABY_ROLE");
+            out.writeUTF(player.getUniqueId().toString());
+            out.flush();
+            player.getServer().sendData(channel, bytes.toByteArray());
+        } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not reopen BABY role menu.", ex); }
+    }
+
     private void sendBabyStart() {
         ServerInfo target = getProxy().getServerInfo(babyServer);
         if (target == null || target.getPlayers().isEmpty()) return;
@@ -806,6 +834,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 player.sendMessage(new TextComponent("§e/baby create <2-32> [private] §7- Runde erstellen"));
                 player.sendMessage(new TextComponent("§e/baby join §7- Runde betreten"));
                 player.sendMessage(new TextComponent("§e/baby invite <Spieler> §7- Spieler einladen"));
+                player.sendMessage(new TextComponent("§e/baby role §7- Rolle erneut wählen"));
                 player.sendMessage(new TextComponent("§e/baby start §7- Runde starten"));
                 player.sendMessage(new TextComponent("§e/baby private|public §7- Sichtbarkeit ändern"));
                 player.sendMessage(new TextComponent("§e/baby max <2-32> §7- Spielerzahl festlegen"));
