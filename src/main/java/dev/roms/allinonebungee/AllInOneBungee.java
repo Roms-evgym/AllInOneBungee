@@ -752,6 +752,107 @@ public final class AllInOneBungee extends Plugin implements Listener {
         player.connect(target);
     }
 
+
+    private final class BabyCommand extends Command {
+        private BabyCommand() { super("baby", "", "babymode"); }
+        @Override public void execute(CommandSender sender, String[] args) {
+            if (!(sender instanceof ProxiedPlayer player)) {
+                sender.sendMessage(new TextComponent("§cDieser Befehl ist nur für Spieler."));
+                return;
+            }
+            if (args.length == 0) {
+                player.sendMessage(new TextComponent("§e/baby create <2-32> [private] §7- Runde erstellen"));
+                player.sendMessage(new TextComponent("§e/baby join §7- Runde betreten"));
+                player.sendMessage(new TextComponent("§e/baby invite <Spieler> §7- Spieler einladen"));
+                player.sendMessage(new TextComponent("§e/baby private|public §7- Sichtbarkeit ändern"));
+                player.sendMessage(new TextComponent("§e/baby max <2-32> §7- Spielerzahl festlegen"));
+                player.sendMessage(new TextComponent("§e/baby leave §7- Runde verlassen"));
+                return;
+            }
+            String action = args[0].toLowerCase(Locale.ROOT);
+            UUID id = player.getUniqueId();
+            if ("create".equals(action)) {
+                if (babyRoomActive()) { player.sendMessage(new TextComponent("§cEs existiert bereits eine BABY-Runde. Nutze /baby join.")); return; }
+                int max;
+                try { max = args.length >= 2 ? Integer.parseInt(args[1]) : 8; }
+                catch (NumberFormatException ex) { player.sendMessage(new TextComponent("§cSpielerzahl muss eine Zahl sein.")); return; }
+                if (max < 2 || max > 32) { player.sendMessage(new TextComponent("§cErlaubt sind 2 bis 32 Spieler.")); return; }
+                boolean isPrivate = args.length >= 3 && args[2].equalsIgnoreCase("private");
+                babyData.set("room.active", true);
+                babyData.set("room.id", UUID.randomUUID().toString());
+                babyData.set("room.owner", id.toString());
+                babyData.set("room.max", max);
+                babyData.set("room.private", isPrivate);
+                babyData.set("room.running", false);
+                babyData.set("room.members", new java.util.ArrayList<>(java.util.List.of(id.toString())));
+                babyData.set("room.invites", new java.util.ArrayList<String>());
+                saveBabyState();
+                player.sendMessage(new TextComponent("§aBABY-Runde erstellt. Maximal " + max + " Spieler."));
+                connectBaby(player);
+                return;
+            }
+            if ("join".equals(action)) {
+                if (!babyRoomActive()) { player.sendMessage(new TextComponent("§cAktuell gibt es keine BABY-Runde. Erstelle eine mit /baby create <Spielerzahl>.")); return; }
+                if (isBabyMember(id)) { connectBaby(player); return; }
+                boolean invited = babyData.getStringList("room.invites").contains(id.toString());
+                if (babyData.getBoolean("room.private", false) && !invited && !player.hasPermission("allinoneproxy.baby.admin")) {
+                    player.sendMessage(new TextComponent("§cDiese BABY-Runde ist privat. Du benötigst eine Einladung."));
+                    return;
+                }
+                java.util.List<String> members = new java.util.ArrayList<>(babyData.getStringList("room.members"));
+                if (!babyData.getBoolean("room.running", false) && members.size() >= babyData.getInt("room.max", 8)) {
+                    player.sendMessage(new TextComponent("§cDie Runde ist voll."));
+                    return;
+                }
+                addBabyMember(id);
+                if (invited) {
+                    java.util.List<String> invites = new java.util.ArrayList<>(babyData.getStringList("room.invites"));
+                    invites.remove(id.toString()); babyData.set("room.invites", invites); saveBabyState();
+                }
+                connectBaby(player);
+                return;
+            }
+            if ("invite".equals(action)) {
+                if (!babyRoomActive() || !id.equals(babyOwner())) { player.sendMessage(new TextComponent("§cNur der Ersteller kann Spieler einladen.")); return; }
+                if (args.length < 2) { player.sendMessage(new TextComponent("§eNutzung: /baby invite <Spieler>")); return; }
+                ProxiedPlayer target = getProxy().getPlayer(args[1]);
+                if (target == null) { player.sendMessage(new TextComponent("§cDieser Spieler ist nicht online.")); return; }
+                if (isBabyMember(target.getUniqueId())) { player.sendMessage(new TextComponent("§eDieser Spieler ist bereits in der Runde.")); return; }
+                java.util.List<String> invites = new java.util.ArrayList<>(babyData.getStringList("room.invites"));
+                if (!invites.contains(target.getUniqueId().toString())) invites.add(target.getUniqueId().toString());
+                babyData.set("room.invites", invites); saveBabyState();
+                target.sendMessage(new TextComponent("§dDu wurdest zu einer BABY-Runde eingeladen. §e/baby join"));
+                player.sendMessage(new TextComponent("§aEinladung an §f" + target.getName() + " §agesendet."));
+                return;
+            }
+            if ("private".equals(action) || "public".equals(action)) {
+                if (!babyRoomActive() || !id.equals(babyOwner())) { player.sendMessage(new TextComponent("§cNur der Ersteller kann die Sichtbarkeit ändern.")); return; }
+                babyData.set("room.private", action.equals("private")); saveBabyState();
+                player.sendMessage(new TextComponent(action.equals("private") ? "§aDie Runde ist jetzt privat." : "§aDie Runde ist jetzt öffentlich."));
+                return;
+            }
+            if ("max".equals(action)) {
+                if (!babyRoomActive() || !id.equals(babyOwner())) { player.sendMessage(new TextComponent("§cNur der Ersteller kann die Spielerzahl ändern.")); return; }
+                int max;
+                try { max = Integer.parseInt(args[1]); } catch (Exception ex) { player.sendMessage(new TextComponent("§eNutzung: /baby max <2-32>")); return; }
+                if (max < babyData.getStringList("room.members").size() || max < 2 || max > 32) {
+                    player.sendMessage(new TextComponent("§cDie Spielerzahl muss zwischen 2 und 32 liegen und darf nicht kleiner als die aktuelle Belegung sein.")); return;
+                }
+                babyData.set("room.max", max); saveBabyState();
+                player.sendMessage(new TextComponent("§aMaximale Spielerzahl: §e" + max));
+                return;
+            }
+            if ("leave".equals(action)) {
+                if (!isBabyMember(id)) { player.sendMessage(new TextComponent("§cDu bist in keiner BABY-Runde.")); return; }
+                removeBabyMember(id);
+                ServerInfo lobby = getProxy().getServerInfo(lobbyServer);
+                if (lobby != null) player.connect(lobby);
+                return;
+            }
+            player.sendMessage(new TextComponent("§cUnbekannter BABY-Befehl. Nutze /baby."));
+        }
+    }
+
     private final class SyncCommand extends Command {
         private SyncCommand() { super("allinoneproxy", "allinoneproxy.sync", "allinoneproy"); }
         @Override public void execute(CommandSender sender, String[] args) {
