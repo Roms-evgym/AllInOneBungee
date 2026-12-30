@@ -668,18 +668,6 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 sender.sendMessage(new TextComponent("§cDafür hast du keine Event-Admin-Rechte."));
                 return;
             }
-            if ("role".equals(action)) {
-                if (!babyRoomActive() || !isBabyMember(id)) {
-                    player.sendMessage(new TextComponent("§cDu bist in keiner BABY-Runde."));
-                    return;
-                }
-                if (babyData.getBoolean("room.running", false)) {
-                    player.sendMessage(new TextComponent("§eDie Runde läuft bereits. Du kannst deine Rolle nicht mehr ändern."));
-                    return;
-                }
-                sendBabyRoleMenu(player);
-                return;
-            }
             if ("start".equals(action)) {
                 if (eventData.getBoolean("running", false)) {
                     sender.sendMessage(new TextComponent("§eDas Event läuft bereits."));
@@ -883,6 +871,18 @@ public final class AllInOneBungee extends Plugin implements Listener {
                     invites.remove(id.toString()); babyData.set("room.invites", invites); saveBabyState();
                 }
                 connectBaby(player);
+                return;
+            }
+            if ("role".equals(action)) {
+                if (!babyRoomActive() || !isBabyMember(id)) {
+                    player.sendMessage(new TextComponent("§cDu bist in keiner BABY-Runde."));
+                    return;
+                }
+                if (babyData.getBoolean("room.running", false)) {
+                    player.sendMessage(new TextComponent("§eDie Runde läuft bereits. Du kannst deine Rolle nicht mehr ändern."));
+                    return;
+                }
+                sendBabyRoleMenu(player);
                 return;
             }
             if ("start".equals(action)) {
