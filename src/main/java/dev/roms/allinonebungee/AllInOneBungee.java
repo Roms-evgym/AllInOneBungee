@@ -47,6 +47,8 @@ public final class AllInOneBungee extends Plugin implements Listener {
     private Configuration nickData;
     private File stateFile;
     private Configuration stateData;
+    private File sharedFile;
+    private Configuration sharedData;
 
     @Override public void onEnable() {
         if (!getDataFolder().exists() && !getDataFolder().mkdirs()) { getLogger().severe("Could not create plugin data folder."); return; }
@@ -89,6 +91,13 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 ConfigurationProvider.getProvider(YamlConfiguration.class).save(emptyState, stateFile);
             }
             stateData = ConfigurationProvider.getProvider(YamlConfiguration.class).load(stateFile);
+            sharedFile = new File(getDataFolder(), "shared-data.yml");
+            if (!sharedFile.exists()) {
+                Configuration emptyShared = new Configuration();
+                emptyShared.set("data", new java.util.LinkedHashMap<String, Object>());
+                ConfigurationProvider.getProvider(YamlConfiguration.class).save(emptyShared, sharedFile);
+            }
+            sharedData = ConfigurationProvider.getProvider(YamlConfiguration.class).load(sharedFile);
             getProxy().registerChannel(channel);
             getProxy().registerChannel(AUTH_CHANNEL);
             getProxy().getPluginManager().registerListener(this, this);
@@ -100,6 +109,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
         if (dataStore != null) try { dataStore.save(); } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save player data.", ex); }
         if (nickData != null && nickFile != null) try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(nickData, nickFile); } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save nick data.", ex); }
         if (stateData != null && stateFile != null) try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(stateData, stateFile); } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save player state.", ex); }
+        if (sharedData != null && sharedFile != null) try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(sharedData, sharedFile); } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save shared data.", ex); }
         if (channel != null) getProxy().unregisterChannel(channel);
         getProxy().unregisterChannel(AUTH_CHANNEL);
     }
