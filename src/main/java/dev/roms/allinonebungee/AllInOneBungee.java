@@ -44,6 +44,9 @@ public final class AllInOneBungee extends Plugin implements Listener {
     private String eventServer = "event";
     private File eventFile;
     private Configuration eventData;
+    private File babyFile;
+    private Configuration babyData;
+    private String babyServer = "baby";
     private File premiumAccountsFile;
     private Configuration premiumAccounts;
     private File nickFile;
@@ -71,7 +74,9 @@ public final class AllInOneBungee extends Plugin implements Listener {
             allowedServers = Set.copyOf(servers);
             lobbyServer = config.getString("lobby-server", "lobby").toLowerCase(Locale.ROOT);
             eventServer = config.getString("event-server", "event").toLowerCase(Locale.ROOT);
+            babyServer = config.getString("baby-server", "baby").toLowerCase(Locale.ROOT);
             servers.add(eventServer);
+            servers.add(babyServer);
             allowedServers = Set.copyOf(servers);
             eventFile = new File(getDataFolder(), "event-state.yml");
             if (!eventFile.exists()) {
@@ -80,6 +85,15 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 ConfigurationProvider.getProvider(YamlConfiguration.class).save(initialEvent, eventFile);
             }
             eventData = ConfigurationProvider.getProvider(YamlConfiguration.class).load(eventFile);
+            babyFile = new File(getDataFolder(), "baby-room.yml");
+            if (!babyFile.exists()) {
+                Configuration initialBaby = new Configuration();
+                initialBaby.set("room.active", false);
+                initialBaby.set("room.members", new java.util.ArrayList<String>());
+                initialBaby.set("room.invites", new java.util.ArrayList<String>());
+                ConfigurationProvider.getProvider(YamlConfiguration.class).save(initialBaby, babyFile);
+            }
+            babyData = ConfigurationProvider.getProvider(YamlConfiguration.class).load(babyFile);
             dataStore = new PlayerDataStore(new File(getDataFolder(), config.getString("storage-file", "players.yml")));
             premiumAccountsFile = new File(getDataFolder(), "premium-accounts.yml");
             if (!premiumAccountsFile.exists()) {
@@ -116,6 +130,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
             getProxy().getPluginManager().registerListener(this, this);
             getProxy().getPluginManager().registerCommand(this, new SyncCommand());
             getProxy().getPluginManager().registerCommand(this, new EventCommand());
+            getProxy().getPluginManager().registerCommand(this, new BabyCommand());
             getLogger().info("Rank, balance, bounty and playtime synchronization is ACTIVE on " + channel + ". Lobby auth gate: " + lobbyServer + ". Approved backend servers: " + allowedServers);
         } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not initialize AllInOneBungee.", ex); }
     }
@@ -125,6 +140,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
         if (stateData != null && stateFile != null) try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(stateData, stateFile); } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save player state.", ex); }
         if (sharedData != null && sharedFile != null) try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(sharedData, sharedFile); } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save shared data.", ex); }
         saveEventState();
+        saveBabyState();
         if (channel != null) getProxy().unregisterChannel(channel);
         getProxy().unregisterChannel(AUTH_CHANNEL);
     }
@@ -437,6 +453,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
 
     @EventHandler public void onPlayerDisconnect(PlayerDisconnectEvent event) {
         authenticatedSessions.remove(event.getPlayer().getUniqueId());
+        removeBabyMember(event.getPlayer().getUniqueId());
     }
 
     private void syncOnlinePlayer(UUID uuid) {
