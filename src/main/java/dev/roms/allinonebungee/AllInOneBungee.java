@@ -158,7 +158,14 @@ public final class AllInOneBungee extends Plugin implements Listener {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(event.getData()))) {
             String operation = in.readUTF();
 
-
+            if ("BABY_RUNNING".equals(operation)) {
+                String roomId = in.readUTF();
+                if (in.available() != 0 || !sourceName.equalsIgnoreCase(babyServer)
+                        || !babyRoomActive() || !roomId.equals(babyData.getString("room.id", ""))) return;
+                babyData.set("room.running", true);
+                saveBabyState();
+                return;
+            }
 
             if ("MONEY_SET".equals(operation)) {
                 UUID targetId = UUID.fromString(in.readUTF());
@@ -743,6 +750,20 @@ public final class AllInOneBungee extends Plugin implements Listener {
             target.sendData(channel, bytes.toByteArray());
         } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not send BABY room membership.", ex); }
     }
+
+    private void sendBabyStart() {
+        ServerInfo target = getProxy().getServerInfo(babyServer);
+        if (target == null || target.getPlayers().isEmpty()) return;
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeUTF("BABY_START");
+            out.writeUTF(babyData.getString("room.id", ""));
+            out.flush();
+            target.sendData(channel, bytes.toByteArray(), false);
+        } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not start BABY round on backend.", ex); }
+    }
+
     private void connectBaby(ProxiedPlayer player) {
         ServerInfo target = getProxy().getServerInfo(babyServer);
         if (target == null) {
@@ -764,6 +785,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 player.sendMessage(new TextComponent("§e/baby create <2-32> [private] §7- Runde erstellen"));
                 player.sendMessage(new TextComponent("§e/baby join §7- Runde betreten"));
                 player.sendMessage(new TextComponent("§e/baby invite <Spieler> §7- Spieler einladen"));
+                player.sendMessage(new TextComponent("§e/baby start §7- Runde starten"));
                 player.sendMessage(new TextComponent("§e/baby private|public §7- Sichtbarkeit ändern"));
                 player.sendMessage(new TextComponent("§e/baby max <2-32> §7- Spielerzahl festlegen"));
                 player.sendMessage(new TextComponent("§e/baby leave §7- Runde verlassen"));
@@ -810,6 +832,21 @@ public final class AllInOneBungee extends Plugin implements Listener {
                     invites.remove(id.toString()); babyData.set("room.invites", invites); saveBabyState();
                 }
                 connectBaby(player);
+                return;
+            }
+            if ("start".equals(action)) {
+                if (!babyRoomActive() || !id.equals(babyOwner())) {
+                    player.sendMessage(new TextComponent("§cNur der Ersteller kann die Runde starten."));
+                    return;
+                }
+                if (babyData.getBoolean("room.running", false)) {
+                    player.sendMessage(new TextComponent("§eDie Runde läuft bereits."));
+                    return;
+                }
+                babyData.set("room.running", true);
+                saveBabyState();
+                sendBabyStart();
+                player.sendMessage(new TextComponent("§aStartsignal an den BABY-Server gesendet."));
                 return;
             }
             if ("invite".equals(action)) {
