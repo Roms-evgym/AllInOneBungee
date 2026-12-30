@@ -167,15 +167,14 @@ public final class AllInOneBungee extends Plugin implements Listener {
                     return;
                 }
                 if (Set.of("rank", "money", "bounty").contains(type)) {
-                    for (ProxiedPlayer sourcePlayer : source.getInfo().getPlayers()) {
-                        PlayerRecord record = dataStore.get(sourcePlayer.getUniqueId());
-                        if (record == null) continue;
+                    for (var entry : dataStore.all().entrySet()) {
+                        PlayerRecord record = entry.getValue();
                         String value = switch (type) {
                             case "rank" -> record.rank();
                             case "money" -> BigDecimal.valueOf(record.balance()).setScale(2, java.math.RoundingMode.HALF_UP).toPlainString();
                             default -> Double.toString(record.bounty());
                         };
-                        sendSyncField(target, type, sourcePlayer.getUniqueId(), value);
+                        sendSyncField(target, type, entry.getKey(), value);
                     }
                     carrier.sendMessage(new TextComponent("§a" + type + " von " + source.getInfo().getName() + " nach " + target.getName() + " übertragen."));
                 } else {
