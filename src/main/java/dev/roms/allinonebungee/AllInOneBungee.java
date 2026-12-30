@@ -248,6 +248,8 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 if (!Double.isFinite(amount) || amount <= 0 || amount > 1_000_000_000D || in.available() != 0) return;
                 dataStore.addBounty(targetId, amount);
                 syncOnlinePlayer(targetId);
+                PlayerRecord bountyRecord = dataStore.get(targetId);
+                if (bountyRecord != null) broadcastPlayerField("bounty", targetId, Double.toString(bountyRecord.bounty()));
                 carrier.sendMessage(new TextComponent("§aKopfgeld erhöht: §e" + String.format(Locale.US, "%.2f", amount) + " Coins§a."));
                 return;
             }
@@ -257,6 +259,8 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 double reward = dataStore.claimBounty(targetId);
                 if (reward <= 0) return;
                 syncOnlinePlayer(targetId);
+                PlayerRecord clearedBounty = dataStore.get(targetId);
+                if (clearedBounty != null) broadcastPlayerField("bounty", targetId, Double.toString(clearedBounty.bounty()));
                 sendBountyReward(source, hunterId, reward);
                 getLogger().info("Bounty " + reward + " claimed for " + hunterId + " from " + targetId);
                 return;
@@ -277,6 +281,10 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 dataStore.set(uuid, record);
             } else return;
             sendSync(source, uuid, record);
+            if ("UPDATE".equals(operation)) {
+                broadcastPlayerField("rank", uuid, record.rank());
+                broadcastPlayerField("money", uuid, BigDecimal.valueOf(record.balance()).setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
+            }
         } catch (Exception ex) { getLogger().log(Level.WARNING, "Rejected malformed sync packet.", ex); }
     }
 
@@ -411,6 +419,15 @@ public final class AllInOneBungee extends Plugin implements Listener {
         }
     }
 
+
+
+    private void broadcastPlayerField(String type, UUID uuid, String value) {
+        if (getProxy() == null) return;
+        for (String serverId : allowedServers) {
+            ServerInfo target = getProxy().getServerInfo(serverId);
+            if (target != null && !target.getPlayers().isEmpty()) sendSyncField(target, type, uuid, value);
+        }
+    }
 
     private void sendSyncField(ServerInfo target, String type, UUID uuid, String value) {
         try {
