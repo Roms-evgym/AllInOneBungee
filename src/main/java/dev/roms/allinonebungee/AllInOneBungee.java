@@ -127,6 +127,19 @@ public final class AllInOneBungee extends Plugin implements Listener {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(event.getData()))) {
             String operation = in.readUTF();
 
+
+            if ("RANK_SET".equals(operation)) {
+                UUID targetId = UUID.fromString(in.readUTF());
+                String rank = in.readUTF();
+                if (!rank.matches("[a-zA-Z0-9_-]{1,32}") || in.available() != 0) return;
+                PlayerRecord old = dataStore.get(targetId);
+                PlayerRecord updated = old == null
+                        ? new PlayerRecord(rank, 0.0D)
+                        : new PlayerRecord(rank, old.balance(), old.playtimeSeconds(), old.bounty());
+                dataStore.set(targetId, updated);
+                broadcastPlayerField("rank", targetId, rank);
+                return;
+            }
             if ("MANUAL_SYNC".equals(operation)) {
                 String type = in.readUTF();
                 String requestedSource = in.readUTF();
