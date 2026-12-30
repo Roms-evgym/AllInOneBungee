@@ -6,6 +6,8 @@ import net.md_5.bungee.config.YamlConfiguration;
 import java.io.File;
 import java.io.IOException;
 import java.util.UUID;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 public final class PlayerDataStore {
     private final File file;
@@ -29,6 +31,20 @@ public final class PlayerDataStore {
                 Math.max(0L, player.getLong("playtime-seconds", 0L)),
                 Math.max(0.0D, player.getDouble("bounty", 0.0D)));
     }
+    public synchronized Map<UUID, PlayerRecord> all() {
+        Map<UUID, PlayerRecord> result = new LinkedHashMap<>();
+        Configuration players = data.getSection("players");
+        if (players == null) return result;
+        for (String id : players.getKeys()) {
+            try {
+                UUID uuid = UUID.fromString(id);
+                PlayerRecord record = get(uuid);
+                if (record != null) result.put(uuid, record);
+            } catch (IllegalArgumentException ignored) { }
+        }
+        return result;
+    }
+
     public synchronized void set(UUID uuid, PlayerRecord record) {
         Configuration players = data.getSection("players");
         if (players == null) { players = new Configuration(); data.set("players", players); }
