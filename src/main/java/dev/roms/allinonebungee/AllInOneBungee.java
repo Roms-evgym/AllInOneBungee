@@ -160,7 +160,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 if (in.available() != 0 || !requestedSource.equalsIgnoreCase(sourceName)
                         || requestedSource.equalsIgnoreCase(targetName)
                         || !allowedServers.contains(targetName.toLowerCase(Locale.ROOT))
-                        || !Set.of("rank", "ranksettings", "codes", "clan", "settings", "money", "bounty").contains(type)) return;
+                        || !Set.of("rank", "ranksettings", "codes", "clan", "settings", "stats", "money", "bounty").contains(type)) return;
                 ServerInfo target = getProxy().getServerInfo(targetName);
                 if (target == null || target.getPlayers().isEmpty()) {
                     carrier.sendMessage(new TextComponent("§cZielserver nicht gefunden oder dort ist niemand online."));
@@ -187,7 +187,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 String type = in.readUTF();
                 String targetName = in.readUTF();
                 String payload = in.readUTF();
-                if (in.available() != 0 || !Set.of("ranksettings", "codes", "clan", "settings").contains(type)
+                if (in.available() != 0 || !Set.of("ranksettings", "codes", "clan", "settings", "stats").contains(type)
                         || payload.length() > 30000 || !allowedServers.contains(targetName.toLowerCase(Locale.ROOT))) return;
                 ServerInfo target = getProxy().getServerInfo(targetName);
                 if (target == null || target.getPlayers().isEmpty()) {
@@ -203,7 +203,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
             if ("SHARED_UPDATE".equals(operation)) {
                 String type = in.readUTF();
                 String payload = in.readUTF();
-                if (in.available() != 0 || !Set.of("ranksettings", "codes", "clan", "settings").contains(type)
+                if (in.available() != 0 || !Set.of("ranksettings", "codes", "clan", "settings", "stats").contains(type)
                         || payload.length() > 30000) return;
                 sharedData.set("data." + type, payload);
                 saveSharedData();
@@ -218,7 +218,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 UUID uuid = UUID.fromString(in.readUTF());
                 String mode = in.readUTF();
                 String payload = in.readUTF();
-                if (!uuid.equals(carrier.getUniqueId()) || !mode.matches("lobby|survival")
+                if (!uuid.equals(carrier.getUniqueId()) || !mode.matches("lobby|survival|lifesteal")
                         || payload.isBlank() || payload.length() > 30000 || in.available() != 0) return;
                 stateData.set("players." + uuid + "." + mode, payload);
                 savePlayerState();
@@ -227,7 +227,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
             if ("STATE_REQUEST".equals(operation)) {
                 UUID uuid = UUID.fromString(in.readUTF());
                 String mode = in.readUTF();
-                if (!uuid.equals(carrier.getUniqueId()) || !mode.matches("lobby|survival") || in.available() != 0) return;
+                if (!uuid.equals(carrier.getUniqueId()) || !mode.matches("lobby|survival|lifesteal") || in.available() != 0) return;
                 String payload = stateData.getString("players." + uuid + "." + mode);
                 if (payload != null && !payload.isBlank()) sendPlayerState(source, uuid, payload);
                 return;
@@ -479,7 +479,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
 
     private void sendStoredSharedData(Server target) {
         if (sharedData == null) return;
-        for (String type : Set.of("ranksettings", "codes", "clan", "settings")) {
+        for (String type : Set.of("ranksettings", "codes", "clan", "settings", "stats")) {
             String payload = sharedData.getString("data." + type);
             if (payload == null || payload.isBlank()) continue;
             try {
