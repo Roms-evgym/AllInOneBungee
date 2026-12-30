@@ -41,6 +41,9 @@ public final class AllInOneBungee extends Plugin implements Listener {
     private Set<String> allowedServers = Set.of();
     private final Set<UUID> authenticatedSessions = ConcurrentHashMap.newKeySet();
     private String lobbyServer = "lobby";
+    private String eventServer = "event";
+    private File eventFile;
+    private Configuration eventData;
     private File premiumAccountsFile;
     private Configuration premiumAccounts;
     private File nickFile;
@@ -58,7 +61,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 Configuration defaults = new Configuration();
                 defaults.set("channel", DEFAULT_CHANNEL); defaults.set("storage-file", "players.yml");
                 defaults.set("allowed-servers", java.util.List.of("lobby", "survival"));
-                defaults.set("lobby-server", "lobby");
+                defaults.set("lobby-server", "lobby"); defaults.set("event-server", "event");
                 ConfigurationProvider.getProvider(YamlConfiguration.class).save(defaults, configFile);
             }
             Configuration config = ConfigurationProvider.getProvider(YamlConfiguration.class).load(configFile);
@@ -67,6 +70,16 @@ public final class AllInOneBungee extends Plugin implements Listener {
             for (String server : config.getStringList("allowed-servers")) servers.add(server.toLowerCase(Locale.ROOT));
             allowedServers = Set.copyOf(servers);
             lobbyServer = config.getString("lobby-server", "lobby").toLowerCase(Locale.ROOT);
+            eventServer = config.getString("event-server", "event").toLowerCase(Locale.ROOT);
+            servers.add(eventServer);
+            allowedServers = Set.copyOf(servers);
+            eventFile = new File(getDataFolder(), "event-state.yml");
+            if (!eventFile.exists()) {
+                Configuration initialEvent = new Configuration();
+                initialEvent.set("running", false);
+                ConfigurationProvider.getProvider(YamlConfiguration.class).save(initialEvent, eventFile);
+            }
+            eventData = ConfigurationProvider.getProvider(YamlConfiguration.class).load(eventFile);
             dataStore = new PlayerDataStore(new File(getDataFolder(), config.getString("storage-file", "players.yml")));
             premiumAccountsFile = new File(getDataFolder(), "premium-accounts.yml");
             if (!premiumAccountsFile.exists()) {
@@ -102,6 +115,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
             getProxy().registerChannel(AUTH_CHANNEL);
             getProxy().getPluginManager().registerListener(this, this);
             getProxy().getPluginManager().registerCommand(this, new SyncCommand());
+            getProxy().getPluginManager().registerCommand(this, new EventCommand());
             getLogger().info("Rank, balance, bounty and playtime synchronization is ACTIVE on " + channel + ". Lobby auth gate: " + lobbyServer + ". Approved backend servers: " + allowedServers);
         } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not initialize AllInOneBungee.", ex); }
     }
@@ -110,6 +124,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
         if (nickData != null && nickFile != null) try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(nickData, nickFile); } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save nick data.", ex); }
         if (stateData != null && stateFile != null) try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(stateData, stateFile); } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save player state.", ex); }
         if (sharedData != null && sharedFile != null) try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(sharedData, sharedFile); } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save shared data.", ex); }
+        saveEventState();
         if (channel != null) getProxy().unregisterChannel(channel);
         getProxy().unregisterChannel(AUTH_CHANNEL);
     }
@@ -572,6 +587,98 @@ public final class AllInOneBungee extends Plugin implements Listener {
             out.writeUTF("BOUNTY_REWARD"); out.writeUTF(hunterId.toString()); out.writeDouble(amount); out.flush();
             targetServer.sendData(channel, bytes.toByteArray());
         } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not send bounty reward.", ex); }
+    }
+
+
+    private void saveEventState() {
+        if (eventData == null || eventFile == null) return;
+        try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(eventData, eventFile); }
+        catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save event state.", ex); }
+    }
+
+    private void announceEvent(String message) {
+        TextComponent component = new TextComponent("§6[EVENT] §f" + message);
+        for (ProxiedPlayer player : getProxy().getPlayers()) player.sendMessage(component);
+    }
+
+    private final class EventCommand extends Command {
+        private EventCommand() { super("event", "", "events"); }
+
+        @Override public void execute(CommandSender sender, String[] args) {
+            if (args.length == 0) {
+                sender.sendMessage(new TextComponent("§e/event join §7- Event betreten"));
+                sender.sendMessage(new TextComponent("§e/event join Admin §7- Als Admin beitreten"));
+                sender.sendMessage(new TextComponent("§e/event start|stop §7- Event steuern"));
+                sender.sendMessage(new TextComponent("§e/event announce <Mitteilung> §7- Nachricht senden"));
+                return;
+            }
+            String action = args[0].toLowerCase(Locale.ROOT);
+            boolean admin = sender.hasPermission("allinoneproxy.event.admin") || sender.hasPermission("servertoolkit.admin");
+            if ("join".equals(action)) {
+                boolean adminJoin = args.length >= 2 && "admin".equalsIgnoreCase(args[1]);
+                if (adminJoin && !admin) {
+                    sender.sendMessage(new TextComponent("§cDafür hast du keine Event-Admin-Rechte."));
+                    return;
+                }
+                if (!adminJoin && !eventData.getBoolean("running", false)) {
+                    sender.sendMessage(new TextComponent("§cAktuell läuft kein Event."));
+                    return;
+                }
+                if (!(sender instanceof ProxiedPlayer player)) {
+                    sender.sendMessage(new TextComponent("§cNur Spieler können einem Event-Server beitreten."));
+                    return;
+                }
+                ServerInfo target = getProxy().getServerInfo(eventServer);
+                if (target == null) {
+                    sender.sendMessage(new TextComponent("§cDer Event-Server '" + eventServer + "' ist nicht in der BungeeCord-Konfiguration eingetragen."));
+                    return;
+                }
+                if (target.getPlayers().size() >= target.getMaxPlayers()) {
+                    sender.sendMessage(new TextComponent("§cDer Event-Server ist voll."));
+                    return;
+                }
+                player.connect(target);
+                return;
+            }
+            if (!admin) {
+                sender.sendMessage(new TextComponent("§cDafür hast du keine Event-Admin-Rechte."));
+                return;
+            }
+            if ("start".equals(action)) {
+                if (eventData.getBoolean("running", false)) {
+                    sender.sendMessage(new TextComponent("§eDas Event läuft bereits."));
+                    return;
+                }
+                eventData.set("running", true);
+                saveEventState();
+                announceEvent("§aDas Event wurde gestartet! §e/event join §azum Beitreten.");
+                sender.sendMessage(new TextComponent("§aEvent gestartet."));
+                return;
+            }
+            if ("stop".equals(action)) {
+                if (!eventData.getBoolean("running", false)) {
+                    sender.sendMessage(new TextComponent("§eEs läuft aktuell kein Event."));
+                    return;
+                }
+                eventData.set("running", false);
+                saveEventState();
+                announceEvent("§cDas Event wurde beendet.");
+                sender.sendMessage(new TextComponent("§aEvent gestoppt."));
+                return;
+            }
+            if ("announce".equals(action)) {
+                if (args.length < 2) {
+                    sender.sendMessage(new TextComponent("§eNutzung: /event announce <Mitteilung>"));
+                    return;
+                }
+                String message = String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length));
+                if (message.length() > 240) message = message.substring(0, 240);
+                announceEvent(message);
+                sender.sendMessage(new TextComponent("§aEvent-Mitteilung wurde gesendet."));
+                return;
+            }
+            sender.sendMessage(new TextComponent("§eNutzung: /event join [Admin] | start | stop | announce <Mitteilung>"));
+        }
     }
 
     private final class SyncCommand extends Command {
