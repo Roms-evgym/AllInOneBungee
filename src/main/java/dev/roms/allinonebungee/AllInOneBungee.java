@@ -402,12 +402,54 @@ public final class AllInOneBungee extends Plugin implements Listener {
         UUID uuid = event.getPlayer().getUniqueId();
         PlayerRecord record = dataStore.get(uuid);
         if (record != null) sendSync(event.getServer(), uuid, record);
+        sendStoredSharedData(event.getServer());
         sendNickState(event.getServer(), uuid);
         sendPrankState(event.getServer(), uuid);
         if (authenticatedSessions.contains(uuid)
                 && event.getServer().getInfo().getName().equalsIgnoreCase(lobbyServer)) {
             sendAuthState(event.getServer(), uuid, "AUTHENTICATED");
         }
+    }
+
+
+    private void sendSyncField(ServerInfo target, String type, UUID uuid, String value) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeUTF("SYNC_FIELD"); out.writeUTF(type); out.writeUTF(uuid.toString()); out.writeUTF(value); out.flush();
+            target.sendData(channel, bytes.toByteArray());
+        } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not send selected player data.", ex); }
+    }
+
+    private void sendExportRequest(Server source, String type, String target) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeUTF("SYNC_EXPORT_REQUEST"); out.writeUTF(type); out.writeUTF(target); out.flush();
+            source.sendData(channel, bytes.toByteArray());
+        } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not request shared data export.", ex); }
+    }
+
+    private void sendSharedImport(ServerInfo target, String type, String payload) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeUTF("SYNC_IMPORT"); out.writeUTF(type); out.writeUTF(payload); out.flush();
+            target.sendData(channel, bytes.toByteArray());
+        } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not send shared data import.", ex); }
+    }
+
+    private void sendStoredSharedData(Server target) {
+        if (sharedData == null) return;
+        for (String type : Set.of("ranksettings", "codes", "clan", "settings")) {
+            String payload = sharedData.getString("data." + type);
+            if (payload != null && !payload.isBlank()) sendSharedImport(target, type, payload);
+        }
+    }
+
+    private void saveSharedData() {
+        try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(sharedData, sharedFile); }
+        catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not persist shared data.", ex); }
     }
 
     private void savePlayerState() {
