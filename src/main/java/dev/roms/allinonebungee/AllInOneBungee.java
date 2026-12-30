@@ -195,6 +195,8 @@ public final class AllInOneBungee extends Plugin implements Listener {
                     carrier.sendMessage(new TextComponent("§cSync abgebrochen: Zielserver ist nicht erreichbar."));
                     return;
                 }
+                sharedData.set("data." + type, payload);
+                saveSharedData();
                 sendSharedImport(target, type, payload);
                 carrier.sendMessage(new TextComponent("§a" + type + " erfolgreich an " + target.getName() + " übertragen."));
                 return;
