@@ -843,8 +843,6 @@ public final class AllInOneBungee extends Plugin implements Listener {
                     player.sendMessage(new TextComponent("§eDie Runde läuft bereits."));
                     return;
                 }
-                babyData.set("room.running", true);
-                saveBabyState();
                 sendBabyStart();
                 player.sendMessage(new TextComponent("§aStartsignal an den BABY-Server gesendet."));
                 return;
