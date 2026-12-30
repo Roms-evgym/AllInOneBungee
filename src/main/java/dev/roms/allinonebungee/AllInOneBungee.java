@@ -158,11 +158,11 @@ public final class AllInOneBungee extends Plugin implements Listener {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(event.getData()))) {
             String operation = in.readUTF();
 
-            if ("BABY_RUNNING".equals(operation)) {
+            if ("BABY_RUNNING".equals(operation) || "BABY_FINISHED".equals(operation)) {
                 String roomId = in.readUTF();
                 if (in.available() != 0 || !sourceName.equalsIgnoreCase(babyServer)
                         || !babyRoomActive() || !roomId.equals(babyData.getString("room.id", ""))) return;
-                babyData.set("room.running", true);
+                babyData.set("room.running", "BABY_RUNNING".equals(operation));
                 saveBabyState();
                 return;
             }
