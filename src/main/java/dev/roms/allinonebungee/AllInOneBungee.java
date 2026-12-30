@@ -256,7 +256,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 UUID uuid = UUID.fromString(in.readUTF());
                 String mode = in.readUTF();
                 String payload = in.readUTF();
-                if (!uuid.equals(carrier.getUniqueId()) || !mode.matches("lobby|survival|lifesteal")
+                if (!uuid.equals(carrier.getUniqueId()) || !mode.matches("lobby|survival|lifesteal|baby")
                         || payload.isBlank() || payload.length() > 30000 || in.available() != 0) return;
                 stateData.set("players." + uuid + "." + mode, payload);
                 savePlayerState();
