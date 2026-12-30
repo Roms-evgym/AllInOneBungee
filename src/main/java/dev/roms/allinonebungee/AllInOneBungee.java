@@ -633,10 +633,6 @@ public final class AllInOneBungee extends Plugin implements Listener {
                     sender.sendMessage(new TextComponent("§cDer Event-Server '" + eventServer + "' ist nicht in der BungeeCord-Konfiguration eingetragen."));
                     return;
                 }
-                if (target.getPlayers().size() >= target.getMaxPlayers()) {
-                    sender.sendMessage(new TextComponent("§cDer Event-Server ist voll."));
-                    return;
-                }
                 player.connect(target);
                 return;
             }
