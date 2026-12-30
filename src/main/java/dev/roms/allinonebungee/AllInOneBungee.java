@@ -126,6 +126,66 @@ public final class AllInOneBungee extends Plugin implements Listener {
         if (!allowedServers.contains(sourceName) || event.getData() == null || event.getData().length > 32767) return;
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(event.getData()))) {
             String operation = in.readUTF();
+
+            if ("MANUAL_SYNC".equals(operation)) {
+                String type = in.readUTF();
+                String requestedSource = in.readUTF();
+                String targetName = in.readUTF();
+                if (in.available() != 0 || !requestedSource.equalsIgnoreCase(sourceName)
+                        || !allowedServers.contains(targetName.toLowerCase(Locale.ROOT))
+                        || !Set.of("rank", "ranksettings", "codes", "clan", "settings", "money", "bounty").contains(type)) return;
+                ServerInfo target = getProxy().getServerInfo(targetName);
+                if (target == null || target.getPlayers().isEmpty()) {
+                    carrier.sendMessage(new TextComponent("§cZielserver nicht gefunden oder dort ist niemand online."));
+                    return;
+                }
+                if (Set.of("rank", "money", "bounty").contains(type)) {
+                    for (ProxiedPlayer sourcePlayer : source.getPlayers()) {
+                        PlayerRecord record = dataStore.get(sourcePlayer.getUniqueId());
+                        if (record == null) continue;
+                        String value = switch (type) {
+                            case "rank" -> record.rank();
+                            case "money" -> BigDecimal.valueOf(record.balance()).setScale(2, java.math.RoundingMode.HALF_UP).toPlainString();
+                            default -> Double.toString(record.bounty());
+                        };
+                        sendSyncField(target, type, sourcePlayer.getUniqueId(), value);
+                    }
+                    carrier.sendMessage(new TextComponent("§a" + type + " von " + source.getInfo().getName() + " nach " + target.getName() + " übertragen."));
+                } else {
+                    sendExportRequest(source, type, target.getName());
+                    carrier.sendMessage(new TextComponent("§e" + type + "-Daten werden von " + source.getInfo().getName() + " exportiert und nach " + target.getName() + " übertragen."));
+                }
+                return;
+            }
+            if ("SYNC_EXPORT_DATA".equals(operation)) {
+                String type = in.readUTF();
+                String targetName = in.readUTF();
+                String payload = in.readUTF();
+                if (in.available() != 0 || !Set.of("ranksettings", "codes", "clan", "settings").contains(type)
+                        || payload.length() > 30000 || !allowedServers.contains(targetName.toLowerCase(Locale.ROOT))) return;
+                ServerInfo target = getProxy().getServerInfo(targetName);
+                if (target == null || target.getPlayers().isEmpty()) {
+                    carrier.sendMessage(new TextComponent("§cSync abgebrochen: Zielserver ist nicht erreichbar."));
+                    return;
+                }
+                sendSharedImport(target, type, payload);
+                carrier.sendMessage(new TextComponent("§a" + type + " erfolgreich an " + target.getName() + " übertragen."));
+                return;
+            }
+            if ("SHARED_UPDATE".equals(operation)) {
+                String type = in.readUTF();
+                String payload = in.readUTF();
+                if (in.available() != 0 || !Set.of("ranksettings", "codes", "clan", "settings").contains(type)
+                        || payload.length() > 30000) return;
+                sharedData.set("data." + type, payload);
+                saveSharedData();
+                for (String serverId : allowedServers) {
+                    if (serverId.equals(sourceName)) continue;
+                    ServerInfo target = getProxy().getServerInfo(serverId);
+                    if (target != null && !target.getPlayers().isEmpty()) sendSharedImport(target, type, payload);
+                }
+                return;
+            }
             if ("STATE_SET".equals(operation)) {
                 UUID uuid = UUID.fromString(in.readUTF());
                 String payload = in.readUTF();
