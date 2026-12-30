@@ -712,6 +712,27 @@ public final class AllInOneBungee extends Plugin implements Listener {
         catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save BABY room state.", ex); }
     }
     private boolean babyRoomActive() { return babyData != null && babyData.getBoolean("room.active", false); }
+
+    private void pruneBabyMembers() {
+        if (!babyRoomActive()) return;
+        java.util.List<String> members = new java.util.ArrayList<>(babyData.getStringList("room.members"));
+        members.removeIf(value -> {
+            try { return getProxy().getPlayer(UUID.fromString(value)) == null; }
+            catch (IllegalArgumentException ex) { return true; }
+        });
+        babyData.set("room.members", members);
+        UUID owner = babyOwner();
+        if (members.isEmpty()) {
+            babyData.set("room.active", false);
+            babyData.set("room.owner", null);
+            babyData.set("room.invites", new java.util.ArrayList<String>());
+            babyData.set("room.running", false);
+        } else if (owner == null || !members.contains(owner.toString())) {
+            babyData.set("room.owner", members.get(0));
+        }
+        saveBabyState();
+    }
+
     private UUID babyOwner() {
         try { return UUID.fromString(babyData.getString("room.owner", "")); }
         catch (Exception ex) { return null; }
@@ -791,6 +812,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 player.sendMessage(new TextComponent("§e/baby leave §7- Runde verlassen"));
                 return;
             }
+            pruneBabyMembers();
             String action = args[0].toLowerCase(Locale.ROOT);
             UUID id = player.getUniqueId();
             if ("create".equals(action)) {
