@@ -613,7 +613,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 return;
             }
             String action = args[0].toLowerCase(Locale.ROOT);
-            boolean admin = sender.hasPermission("allinoneproxy.event.admin") || sender.hasPermission("servertoolkit.admin");
+            boolean admin = !(sender instanceof ProxiedPlayer) || sender.hasPermission("allinoneproxy.event.admin") || sender.hasPermission("servertoolkit.admin");
             if ("join".equals(action)) {
                 boolean adminJoin = args.length >= 2 && "admin".equalsIgnoreCase(args[1]);
                 if (adminJoin && !admin) {
