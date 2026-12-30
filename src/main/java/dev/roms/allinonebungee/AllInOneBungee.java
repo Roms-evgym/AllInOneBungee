@@ -461,6 +461,10 @@ public final class AllInOneBungee extends Plugin implements Listener {
         if (target != null && target.getServer() != null) sendSync(target.getServer(), uuid, dataStore.get(uuid));
     }
     @EventHandler public void onServerConnected(ServerConnectedEvent event) {
+        if (babyRoomActive() && event.getServer().getInfo().getName().equalsIgnoreCase(babyServer)
+                && isBabyMember(event.getPlayer().getUniqueId())) {
+            sendBabyJoin(event.getServer(), event.getPlayer().getUniqueId());
+        }
         if (dataStore == null || channel == null) return;
         UUID uuid = event.getPlayer().getUniqueId();
         PlayerRecord record = dataStore.get(uuid);
@@ -692,6 +696,60 @@ public final class AllInOneBungee extends Plugin implements Listener {
             }
             sender.sendMessage(new TextComponent("§eNutzung: /event join [Admin] | start | stop | announce <Mitteilung>"));
         }
+    }
+
+
+    private void saveBabyState() {
+        if (babyData == null || babyFile == null) return;
+        try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(babyData, babyFile); }
+        catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save BABY room state.", ex); }
+    }
+    private boolean babyRoomActive() { return babyData != null && babyData.getBoolean("room.active", false); }
+    private UUID babyOwner() {
+        try { return UUID.fromString(babyData.getString("room.owner", "")); }
+        catch (Exception ex) { return null; }
+    }
+    private boolean isBabyMember(UUID id) { return babyData.getStringList("room.members").contains(id.toString()); }
+    private void addBabyMember(UUID id) {
+        java.util.List<String> members = new java.util.ArrayList<>(babyData.getStringList("room.members"));
+        if (!members.contains(id.toString())) members.add(id.toString());
+        babyData.set("room.members", members);
+        saveBabyState();
+    }
+    private void removeBabyMember(UUID id) {
+        if (!babyRoomActive() || !isBabyMember(id)) return;
+        java.util.List<String> members = new java.util.ArrayList<>(babyData.getStringList("room.members"));
+        members.remove(id.toString());
+        babyData.set("room.members", members);
+        if (members.isEmpty()) {
+            babyData.set("room.active", false);
+            babyData.set("room.owner", null);
+            babyData.set("room.invites", new java.util.ArrayList<String>());
+            babyData.set("room.running", false);
+        } else if (id.equals(babyOwner())) babyData.set("room.owner", members.get(0));
+        saveBabyState();
+    }
+    private void sendBabyJoin(Server target, UUID playerId) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeUTF("BABY_JOIN");
+            out.writeUTF(playerId.toString());
+            out.writeUTF(babyData.getString("room.id", "default"));
+            out.writeUTF(babyData.getString("room.owner", ""));
+            out.writeInt(Math.max(2, babyData.getInt("room.max", 8)));
+            out.writeBoolean(babyData.getBoolean("room.running", false));
+            out.flush();
+            target.sendData(channel, bytes.toByteArray());
+        } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not send BABY room membership.", ex); }
+    }
+    private void connectBaby(ProxiedPlayer player) {
+        ServerInfo target = getProxy().getServerInfo(babyServer);
+        if (target == null) {
+            player.sendMessage(new TextComponent("§cDer BABY-Server '" + babyServer + "' ist nicht in der Proxy-Konfiguration eingetragen."));
+            return;
+        }
+        player.connect(target);
     }
 
     private final class SyncCommand extends Command {
