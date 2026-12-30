@@ -128,6 +128,19 @@ public final class AllInOneBungee extends Plugin implements Listener {
             String operation = in.readUTF();
 
 
+
+            if ("MONEY_SET".equals(operation)) {
+                UUID targetId = UUID.fromString(in.readUTF());
+                BigDecimal balance = new BigDecimal(in.readUTF());
+                if (balance.signum() < 0 || balance.scale() > 2 || balance.precision() > 18 || in.available() != 0) return;
+                PlayerRecord old = dataStore.get(targetId);
+                PlayerRecord updated = old == null
+                        ? new PlayerRecord("member", balance.doubleValue())
+                        : new PlayerRecord(old.rank(), balance.doubleValue(), old.playtimeSeconds(), old.bounty());
+                dataStore.set(targetId, updated);
+                broadcastPlayerField("money", targetId, balance.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
+                return;
+            }
             if ("RANK_SET".equals(operation)) {
                 UUID targetId = UUID.fromString(in.readUTF());
                 String rank = in.readUTF();
@@ -145,6 +158,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 String requestedSource = in.readUTF();
                 String targetName = in.readUTF();
                 if (in.available() != 0 || !requestedSource.equalsIgnoreCase(sourceName)
+                        || requestedSource.equalsIgnoreCase(targetName)
                         || !allowedServers.contains(targetName.toLowerCase(Locale.ROOT))
                         || !Set.of("rank", "ranksettings", "codes", "clan", "settings", "money", "bounty").contains(type)) return;
                 ServerInfo target = getProxy().getServerInfo(targetName);
