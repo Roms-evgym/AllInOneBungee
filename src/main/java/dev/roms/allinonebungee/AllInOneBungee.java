@@ -185,9 +185,9 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 String channelName = in.readUTF();
                 String message = in.readUTF();
                 if (in.available() != 0 || !senderId.equals(carrier.getUniqueId())
-                        || channelName.isBlank() || channelName.length() > 64
+                        || channelName.length() > 64
                         || message.isBlank() || message.length() > 2000) return;
-                String formatted = "§8[§b" + channelName + "§8] §f" + carrier.getName() + " §8» §f" + message;
+                String formatted = (channelName.isBlank() ? "" : "§8[§b" + channelName + "§8] ") + "§f" + carrier.getName() + " §8» §f" + message;
                 TextComponent component = new TextComponent(formatted);
                 for (ProxiedPlayer online : getProxy().getPlayers()) online.sendMessage(component);
                 return;
