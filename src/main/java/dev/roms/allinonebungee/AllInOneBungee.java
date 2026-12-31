@@ -1038,6 +1038,8 @@ public final class AllInOneBungee extends Plugin implements Listener {
     }
 
     private void announceFriendJoin(ProxiedPlayer player) {
+        friendsData.set("names." + player.getUniqueId(), player.getName());
+        saveFriends();
         List<String> ids = friendIds(player.getUniqueId());
         List<String> onlineNames = new ArrayList<>();
         for (String raw : ids) {
