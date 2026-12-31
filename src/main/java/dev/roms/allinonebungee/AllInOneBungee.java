@@ -180,6 +180,19 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 return;
             }
 
+            if ("CHANNEL_CHAT".equals(operation)) {
+                UUID senderId = UUID.fromString(in.readUTF());
+                String channelName = in.readUTF();
+                String message = in.readUTF();
+                if (in.available() != 0 || !senderId.equals(carrier.getUniqueId())
+                        || channelName.isBlank() || channelName.length() > 64
+                        || message.isBlank() || message.length() > 2000) return;
+                String formatted = "§8[§b" + channelName + "§8] §f" + carrier.getName() + " §8» §f" + message;
+                TextComponent component = new TextComponent(formatted);
+                for (ProxiedPlayer online : getProxy().getPlayers()) online.sendMessage(component);
+                return;
+            }
+
             if ("TPA_TELEPORT".equals(operation)) {
                 UUID traveler = UUID.fromString(in.readUTF());
                 UUID destination = UUID.fromString(in.readUTF());
