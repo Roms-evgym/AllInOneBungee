@@ -413,22 +413,10 @@ public final class AllInOneBungee extends Plugin implements Listener {
 
 
     @EventHandler public void onLogin(LoginEvent event) {
-        String name = event.getConnection().getName();
-        if (name == null) return;
-        // Floodgate has already authenticated this as a Bedrock identity. Bedrock
-        // players must not be blocked by Java premium-name reservations.
-        if (isFloodgatePlayer(event.getConnection().getUniqueId())) return;
-        String reservedUuid = premiumAccounts.getString("names." + name.toLowerCase(Locale.ROOT) + ".uuid");
-        if (reservedUuid == null) return;
-
-        // In hybrid mode the UUID available during LoginEvent may still be the
-        // offline UUID. Only decide whether the connection is allowed to proceed
-        // based on the proxy's Mojang-profile classification here. The actual
-        // authenticated UUID is checked in onPostLogin after hasJoined succeeds.
-        if (!event.getConnection().isOnlineMode()) {
-            event.setCancelled(true);
-            event.setReason(new TextComponent("§cDieser Name ist dauerhaft für den verifizierten Premium-Account reserviert."));
-        }
+        // Non-premium/offline identities are allowed to connect even when their
+        // chosen name matches a reserved premium name. The backend marks offline
+        // UUIDs with a leading '?' so players can distinguish both account types.
+        // Verified premium UUID reservations remain untouched in onPostLogin.
     }
 
     @EventHandler public void onPostLogin(PostLoginEvent event) {
