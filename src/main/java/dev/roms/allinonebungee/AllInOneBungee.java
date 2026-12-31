@@ -55,6 +55,11 @@ public final class AllInOneBungee extends Plugin implements Listener {
     private Configuration stateData;
     private File sharedFile;
     private Configuration sharedData;
+    private final ConcurrentHashMap<UUID, UUID> lastMessaged = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, TpaRequest> tpaRequests = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, PendingTeleport> pendingTeleports = new ConcurrentHashMap<>();
+    private record TpaRequest(UUID requester, UUID target, String requesterName, boolean here, long expiresAt) {}
+    private record PendingTeleport(UUID traveler, UUID destination, String destinationName) {}
 
     @Override public void onEnable() {
         if (!getDataFolder().exists() && !getDataFolder().mkdirs()) { getLogger().severe("Could not create plugin data folder."); return; }
@@ -131,6 +136,12 @@ public final class AllInOneBungee extends Plugin implements Listener {
             getProxy().getPluginManager().registerCommand(this, new SyncCommand());
             getProxy().getPluginManager().registerCommand(this, new EventCommand());
             getProxy().getPluginManager().registerCommand(this, new BabyCommand());
+            getProxy().getPluginManager().registerCommand(this, new NetworkChatCommand("msg"));
+            getProxy().getPluginManager().registerCommand(this, new NetworkChatCommand("r"));
+            getProxy().getPluginManager().registerCommand(this, new NetworkTpaCommand("tpa"));
+            getProxy().getPluginManager().registerCommand(this, new NetworkTpaCommand("tpahere"));
+            getProxy().getPluginManager().registerCommand(this, new NetworkTpaCommand("tpaccept"));
+            getProxy().getPluginManager().registerCommand(this, new NetworkTpaCommand("tpdeny"));
             getLogger().info("Rank, balance, bounty and playtime synchronization is ACTIVE on " + channel + ". Lobby auth gate: " + lobbyServer + ". Approved backend servers: " + allowedServers);
         } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not initialize AllInOneBungee.", ex); }
     }
@@ -157,6 +168,29 @@ public final class AllInOneBungee extends Plugin implements Listener {
         if (!allowedServers.contains(sourceName) || event.getData() == null || event.getData().length > 32767) return;
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(event.getData()))) {
             String operation = in.readUTF();
+
+            if ("GLOBAL_CHAT".equals(operation)) {
+                UUID senderId = UUID.fromString(in.readUTF());
+                String senderName = in.readUTF();
+                String message = in.readUTF();
+                if (in.available() != 0 || !senderId.equals(carrier.getUniqueId())
+                        || message.isBlank() || message.length() > 2000 || senderName.length() > 32) return;
+                String formatted = "§8[§bAll§fIn§aOne§8] §f" + senderName + " §8» §f" + message;
+                for (ProxiedPlayer online : getProxy().getPlayers()) online.sendMessage(new TextComponent(formatted));
+                return;
+            }
+
+            if ("TPA_TELEPORT".equals(operation)) {
+                UUID traveler = UUID.fromString(in.readUTF());
+                UUID destination = UUID.fromString(in.readUTF());
+                if (in.available() != 0 || !traveler.equals(carrier.getUniqueId())) return;
+                ProxiedPlayer target = getProxy().getPlayer(destination);
+                if (target != null && target.getServer() != null) {
+                    // Backend handles the actual location teleport once both players are on this server.
+                    pendingTeleports.remove(traveler);
+                }
+                return;
+            }
 
             if ("BABY_RUNNING".equals(operation) || "BABY_FINISHED".equals(operation)) {
                 String roomId = in.readUTF();
@@ -468,6 +502,16 @@ public final class AllInOneBungee extends Plugin implements Listener {
         if (target != null && target.getServer() != null) sendSync(target.getServer(), uuid, dataStore.get(uuid));
     }
     @EventHandler public void onServerConnected(ServerConnectedEvent event) {
+        PendingTeleport pending = pendingTeleports.get(event.getPlayer().getUniqueId());
+        if (pending != null) {
+            ProxiedPlayer destination = getProxy().getPlayer(pending.destination());
+            if (destination != null && destination.getServer() != null
+                    && destination.getServer().getInfo().equals(event.getServer().getInfo())) {
+                sendCrossTeleport(event.getServer(), pending.traveler(), pending.destination());
+                pendingTeleports.remove(pending.traveler());
+                event.getPlayer().sendMessage(new TextComponent("§aDu wurdest zu §f" + pending.destinationName() + " §ateleportiert."));
+            }
+        }
         if (babyRoomActive() && event.getServer().getInfo().getName().equalsIgnoreCase(babyServer)
                 && isBabyMember(event.getPlayer().getUniqueId())) {
             sendBabyJoin(event.getServer(), event.getPlayer().getUniqueId());
@@ -936,6 +980,96 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 return;
             }
             player.sendMessage(new TextComponent("§cUnbekannter BABY-Befehl. Nutze /baby."));
+        }
+    }
+
+
+    private void sendCrossTeleport(Server server, UUID traveler, UUID destination) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeUTF("TPA_TELEPORT"); out.writeUTF(traveler.toString()); out.writeUTF(destination.toString()); out.flush();
+            server.sendData(channel, bytes.toByteArray());
+        } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not finish cross-server teleport.", ex); }
+    }
+
+    private final class NetworkChatCommand extends Command {
+        private final String kind;
+        private NetworkChatCommand(String name) { super(name); this.kind = name; }
+        @Override public void execute(CommandSender sender, String[] args) {
+            if (!(sender instanceof ProxiedPlayer player)) { sender.sendMessage(new TextComponent("§cNur Spieler können diesen Befehl verwenden.")); return; }
+            if (kind.equals("msg")) {
+                if (args.length < 2) { player.sendMessage(new TextComponent("§e/msg <Spieler> <Nachricht>")); return; }
+                ProxiedPlayer target = getProxy().getPlayer(args[0]);
+                if (target == null || target.equals(player)) { player.sendMessage(new TextComponent("§cSpieler nicht online oder ungültig.")); return; }
+                String message = String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length));
+                if (message.length() > 2000) { player.sendMessage(new TextComponent("§cNachricht ist zu lang.")); return; }
+                deliverPrivateMessage(player, target, message);
+            } else {
+                if (args.length == 0) { player.sendMessage(new TextComponent("§e/r <Nachricht>")); return; }
+                UUID last = lastMessaged.get(player.getUniqueId());
+                ProxiedPlayer target = last == null ? null : getProxy().getPlayer(last);
+                if (target == null) { player.sendMessage(new TextComponent("§cNiemandem kannst du gerade antworten.")); return; }
+                deliverPrivateMessage(player, target, String.join(" ", args));
+            }
+        }
+    }
+
+    private void deliverPrivateMessage(ProxiedPlayer sender, ProxiedPlayer target, String message) {
+        sender.sendMessage(new TextComponent("§7Du §8-> §f" + target.getName() + "§8: §f" + message));
+        target.sendMessage(new TextComponent("§7" + sender.getName() + " §8-> §fDu§8: §f" + message));
+        lastMessaged.put(sender.getUniqueId(), target.getUniqueId());
+        lastMessaged.put(target.getUniqueId(), sender.getUniqueId());
+    }
+
+    private final class NetworkTpaCommand extends Command {
+        private final String kind;
+        private NetworkTpaCommand(String name) { super(name); this.kind = name; }
+        @Override public void execute(CommandSender sender, String[] args) {
+            if (!(sender instanceof ProxiedPlayer player)) { sender.sendMessage(new TextComponent("§cNur Spieler können diesen Befehl verwenden.")); return; }
+            if (kind.equals("tpa") || kind.equals("tpahere")) {
+                if (args.length != 1) { player.sendMessage(new TextComponent("§e/" + kind + " <Spieler>")); return; }
+                ProxiedPlayer target = getProxy().getPlayer(args[0]);
+                if (target == null || target.equals(player)) { player.sendMessage(new TextComponent("§cSpieler nicht online oder ungültig.")); return; }
+                TpaRequest request = new TpaRequest(player.getUniqueId(), target.getUniqueId(), player.getName(),
+                        kind.equals("tpahere"), System.currentTimeMillis() + 60000L);
+                tpaRequests.put(target.getUniqueId(), request);
+                player.sendMessage(new TextComponent("§aTeleportanfrage an §f" + target.getName() + " §agesendet."));
+                target.sendMessage(new TextComponent("§e" + player.getName() + (request.here()
+                        ? " §7möchte, dass du zu ihm kommst." : " §7möchte sich zu dir teleportieren.")));
+                target.sendMessage(new TextComponent("§a/tpaccept " + player.getName() + " §7oder §c/tpdeny " + player.getName() + " §8(60 Sekunden)"));
+                return;
+            }
+            if (args.length > 1) { player.sendMessage(new TextComponent("§e/" + kind + " [Spieler]")); return; }
+            TpaRequest request = tpaRequests.get(player.getUniqueId());
+            if (request == null || request.expiresAt() < System.currentTimeMillis()
+                    || (args.length == 1 && !request.requesterName().equalsIgnoreCase(args[0]))) {
+                player.sendMessage(new TextComponent("§cKeine passende offene Teleportanfrage."));
+                return;
+            }
+            tpaRequests.remove(player.getUniqueId(), request);
+            ProxiedPlayer requester = getProxy().getPlayer(request.requester());
+            if (requester == null) { player.sendMessage(new TextComponent("§cDer anfragende Spieler ist nicht mehr online.")); return; }
+            if (kind.equals("tpdeny")) {
+                player.sendMessage(new TextComponent("§7Anfrage von §f" + requester.getName() + " §7abgelehnt."));
+                requester.sendMessage(new TextComponent("§c" + player.getName() + " hat deine Teleportanfrage abgelehnt."));
+                return;
+            }
+            ProxiedPlayer traveler = request.here() ? player : requester;
+            ProxiedPlayer destination = request.here() ? requester : player;
+            if (destination.getServer() == null || traveler.getServer() == null) {
+                player.sendMessage(new TextComponent("§cSerververbindung konnte nicht ermittelt werden.")); return;
+            }
+            pendingTeleports.put(traveler.getUniqueId(), new PendingTeleport(traveler.getUniqueId(),
+                    destination.getUniqueId(), destination.getName()));
+            player.sendMessage(new TextComponent("§aTeleportanfrage angenommen."));
+            requester.sendMessage(new TextComponent("§a" + player.getName() + " hat deine Anfrage angenommen."));
+            if (traveler.getServer().getInfo().equals(destination.getServer().getInfo())) {
+                sendCrossTeleport(traveler.getServer(), traveler.getUniqueId(), destination.getUniqueId());
+                pendingTeleports.remove(traveler.getUniqueId());
+            } else {
+                traveler.connect(destination.getServer().getInfo());
+            }
         }
     }
 
