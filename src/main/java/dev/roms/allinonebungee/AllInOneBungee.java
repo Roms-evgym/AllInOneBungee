@@ -26,6 +26,8 @@ import java.io.File;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -55,6 +57,8 @@ public final class AllInOneBungee extends Plugin implements Listener {
     private Configuration stateData;
     private File sharedFile;
     private Configuration sharedData;
+    private File friendsFile;
+    private Configuration friendsData;
     private final ConcurrentHashMap<UUID, UUID> lastMessaged = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, TpaRequest> tpaRequests = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, PendingTeleport> pendingTeleports = new ConcurrentHashMap<>();
@@ -130,12 +134,21 @@ public final class AllInOneBungee extends Plugin implements Listener {
                 ConfigurationProvider.getProvider(YamlConfiguration.class).save(emptyShared, sharedFile);
             }
             sharedData = ConfigurationProvider.getProvider(YamlConfiguration.class).load(sharedFile);
+            friendsFile = new File(getDataFolder(), "friends.yml");
+            if (!friendsFile.exists()) {
+                Configuration emptyFriends = new Configuration();
+                emptyFriends.set("friends", new java.util.LinkedHashMap<String, Object>());
+                emptyFriends.set("requests", new java.util.LinkedHashMap<String, Object>());
+                ConfigurationProvider.getProvider(YamlConfiguration.class).save(emptyFriends, friendsFile);
+            }
+            friendsData = ConfigurationProvider.getProvider(YamlConfiguration.class).load(friendsFile);
             getProxy().registerChannel(channel);
             getProxy().registerChannel(AUTH_CHANNEL);
             getProxy().getPluginManager().registerListener(this, this);
             getProxy().getPluginManager().registerCommand(this, new SyncCommand());
             getProxy().getPluginManager().registerCommand(this, new EventCommand());
             getProxy().getPluginManager().registerCommand(this, new BabyCommand());
+            getProxy().getPluginManager().registerCommand(this, new FriendCommand());
             getProxy().getPluginManager().registerCommand(this, new NetworkChatCommand("msg"));
             getProxy().getPluginManager().registerCommand(this, new NetworkChatCommand("r"));
             getProxy().getPluginManager().registerCommand(this, new NetworkTpaCommand("tpa"));
@@ -152,6 +165,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
         if (sharedData != null && sharedFile != null) try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(sharedData, sharedFile); } catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save shared data.", ex); }
         saveEventState();
         saveBabyState();
+        saveFriends();
         if (channel != null) getProxy().unregisterChannel(channel);
         getProxy().unregisterChannel(AUTH_CHANNEL);
     }
@@ -420,6 +434,7 @@ public final class AllInOneBungee extends Plugin implements Listener {
     @EventHandler public void onPostLogin(PostLoginEvent event) {
         ProxiedPlayer player = event.getPlayer();
         UUID uuid = player.getUniqueId();
+        announceFriendJoin(player);
         // Keep Floodgate identities separate from Java premium reservations.
         if (isFloodgatePlayer(uuid)) return;
         UUID offlineUuid = UUID.nameUUIDFromBytes(("OfflinePlayer:" + player.getName()).getBytes(StandardCharsets.UTF_8));
@@ -1004,6 +1019,153 @@ public final class AllInOneBungee extends Plugin implements Listener {
             out.writeUTF("TPA_TELEPORT"); out.writeUTF(traveler.toString()); out.writeUTF(destination.toString()); out.flush();
             server.sendData(channel, bytes.toByteArray());
         } catch (IOException ex) { getLogger().log(Level.WARNING, "Could not finish cross-server teleport.", ex); }
+    }
+
+    private void saveFriends() {
+        if (friendsData == null || friendsFile == null) return;
+        try { ConfigurationProvider.getProvider(YamlConfiguration.class).save(friendsData, friendsFile); }
+        catch (IOException ex) { getLogger().log(Level.SEVERE, "Could not save friends data.", ex); }
+    }
+
+    private List<String> friendIds(UUID player) {
+        return new ArrayList<>(friendsData.getStringList("friends." + player));
+    }
+
+    private String storedFriendName(UUID uuid) {
+        ProxiedPlayer online = getProxy().getPlayer(uuid);
+        if (online != null) return online.getName();
+        return friendsData.getString("names." + uuid, uuid.toString().substring(0, 8));
+    }
+
+    private void announceFriendJoin(ProxiedPlayer player) {
+        List<String> ids = friendIds(player.getUniqueId());
+        List<String> onlineNames = new ArrayList<>();
+        for (String raw : ids) {
+            try {
+                ProxiedPlayer friend = getProxy().getPlayer(UUID.fromString(raw));
+                if (friend != null) {
+                    onlineNames.add(friend.getName());
+                    friend.sendMessage(new TextComponent("§d(Friends) §f" + player.getName() + " ist jetzt online."));
+                }
+            } catch (IllegalArgumentException ignored) { }
+        }
+        player.sendMessage(new TextComponent("§d(Friends) §f" + onlineNames.size() + "/" + ids.size()
+                + " Freunden online" + (onlineNames.isEmpty() ? "." : ": §a" + String.join("§7, §a", onlineNames))));
+    }
+
+    private final class FriendCommand extends Command {
+        private FriendCommand() { super("friend", "", "friends", "freund", "freunde"); }
+
+        @Override public void execute(CommandSender sender, String[] args) {
+            if (!(sender instanceof ProxiedPlayer player)) {
+                sender.sendMessage(new TextComponent("§cNur Spieler können das Freundschaftssystem verwenden."));
+                return;
+            }
+            if (args.length == 0 || args[0].equalsIgnoreCase("list")) {
+                showFriends(player);
+                return;
+            }
+            String action = args[0].toLowerCase(Locale.ROOT);
+            if (args.length != 2) {
+                player.sendMessage(new TextComponent("§e/friend add <Spieler> §7| §e/friend accept <Spieler> §7| §e/friend deny <Spieler>"));
+                player.sendMessage(new TextComponent("§e/friend remove <Spieler> §7| §e/friend list"));
+                return;
+            }
+            ProxiedPlayer target = getProxy().getPlayer(args[1]);
+            if (action.equals("add")) {
+                if (target == null || target.equals(player)) {
+                    player.sendMessage(new TextComponent("§cSpieler nicht online oder ungültig."));
+                    return;
+                }
+                List<String> mine = friendIds(player.getUniqueId());
+                if (mine.contains(target.getUniqueId().toString())) {
+                    player.sendMessage(new TextComponent("§eIhr seid bereits befreundet."));
+                    return;
+                }
+                List<String> requests = new ArrayList<>(friendsData.getStringList("requests." + target.getUniqueId()));
+                if (!requests.contains(player.getUniqueId().toString())) requests.add(player.getUniqueId().toString());
+                friendsData.set("requests." + target.getUniqueId(), requests);
+                friendsData.set("names." + player.getUniqueId(), player.getName());
+                saveFriends();
+                player.sendMessage(new TextComponent("§aFreundschaftsanfrage an §f" + target.getName() + " §agesendet."));
+                target.sendMessage(new TextComponent("§d(Friends) §f" + player.getName()
+                        + " §7möchte mit dir befreundet sein. §a/friend accept " + player.getName()
+                        + " §7oder §c/friend deny " + player.getName()));
+                return;
+            }
+            if (action.equals("accept") || action.equals("deny")) {
+                String requesterId = findPendingRequest(player.getUniqueId(), args[1]);
+                if (requesterId == null) {
+                    player.sendMessage(new TextComponent("§cKeine passende Freundschaftsanfrage gefunden."));
+                    return;
+                }
+                List<String> requests = new ArrayList<>(friendsData.getStringList("requests." + player.getUniqueId()));
+                requests.remove(requesterId);
+                friendsData.set("requests." + player.getUniqueId(), requests);
+                if (action.equals("accept")) {
+                    List<String> mine = friendIds(player.getUniqueId());
+                    List<String> theirs = friendIds(UUID.fromString(requesterId));
+                    if (!mine.contains(requesterId)) mine.add(requesterId);
+                    if (!theirs.contains(player.getUniqueId().toString())) theirs.add(player.getUniqueId().toString());
+                    friendsData.set("friends." + player.getUniqueId(), mine);
+                    friendsData.set("friends." + requesterId, theirs);
+                    player.sendMessage(new TextComponent("§aIhr seid jetzt Freunde."));
+                    ProxiedPlayer requester = getProxy().getPlayer(UUID.fromString(requesterId));
+                    if (requester != null) requester.sendMessage(new TextComponent("§d(Friends) §f" + player.getName() + " §ahat deine Anfrage angenommen."));
+                } else player.sendMessage(new TextComponent("§eFreundschaftsanfrage abgelehnt."));
+                saveFriends();
+                return;
+            }
+            if (action.equals("remove")) {
+                if (target == null) {
+                    player.sendMessage(new TextComponent("§cZum Entfernen muss der Freund online sein."));
+                    return;
+                }
+                List<String> mine = friendIds(player.getUniqueId());
+                List<String> theirs = friendIds(target.getUniqueId());
+                if (!mine.remove(target.getUniqueId().toString())) {
+                    player.sendMessage(new TextComponent("§cDieser Spieler ist nicht dein Freund."));
+                    return;
+                }
+                theirs.remove(player.getUniqueId().toString());
+                friendsData.set("friends." + player.getUniqueId(), mine);
+                friendsData.set("friends." + target.getUniqueId(), theirs);
+                saveFriends();
+                player.sendMessage(new TextComponent("§e" + target.getName() + " wurde aus deiner Freundesliste entfernt."));
+                target.sendMessage(new TextComponent("§e" + player.getName() + " hat dich aus der Freundesliste entfernt."));
+                return;
+            }
+            player.sendMessage(new TextComponent("§cUnbekannte Aktion. Nutze /friend."));
+        }
+
+        private String findPendingRequest(UUID receiver, String name) {
+            for (String raw : friendsData.getStringList("requests." + receiver)) {
+                try {
+                    UUID id = UUID.fromString(raw);
+                    if (storedFriendName(id).equalsIgnoreCase(name) || id.toString().equalsIgnoreCase(name)) return raw;
+                } catch (IllegalArgumentException ignored) { }
+            }
+            return null;
+        }
+
+        private void showFriends(ProxiedPlayer player) {
+            List<String> ids = friendIds(player.getUniqueId());
+            List<String> online = new ArrayList<>();
+            List<String> offline = new ArrayList<>();
+            for (String raw : ids) {
+                try {
+                    UUID id = UUID.fromString(raw);
+                    ProxiedPlayer friend = getProxy().getPlayer(id);
+                    if (friend == null) offline.add(storedFriendName(id));
+                    else online.add(friend.getName());
+                } catch (IllegalArgumentException ignored) { }
+            }
+            player.sendMessage(new TextComponent("§d(Friends) §f" + online.size() + "/" + ids.size() + " Freunden online."));
+            player.sendMessage(new TextComponent("§aOnline: §f" + (online.isEmpty() ? "Niemand" : String.join(", ", online))));
+            player.sendMessage(new TextComponent("§7Offline: §f" + (offline.isEmpty() ? "Niemand" : String.join(", ", offline))));
+            List<String> requests = friendsData.getStringList("requests." + player.getUniqueId());
+            player.sendMessage(new TextComponent("§eOffene Anfragen: §f" + requests.size()));
+        }
     }
 
     private final class NetworkChatCommand extends Command {
